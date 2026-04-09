@@ -1,0 +1,21 @@
+.DS_Store
+Thumbs.db
+
+# env / secrets
+.env
+.env.*
+
+# node
+node_modules/
+dist/
+
+# go
+*.exe
+*.test
+*.out
+vendor/
+
+# ide
+.idea/
+.vscode/
+

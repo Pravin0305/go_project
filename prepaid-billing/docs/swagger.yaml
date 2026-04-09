@@ -1,0 +1,579 @@
+basePath: /
+definitions:
+  dto.BalanceResponse:
+    properties:
+      balance:
+        type: number
+      consumer_id:
+        type: integer
+    type: object
+  dto.ConsumptionDetailsResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/dto.ConsumptionDetailsRow'
+        type: array
+      pagination:
+        properties:
+          currentPage:
+            type: integer
+          hasNextPage:
+            type: boolean
+          hasPrevPage:
+            type: boolean
+          limit:
+            type: integer
+          totalCount:
+            type: integer
+          totalPages:
+            type: integer
+        type: object
+    type: object
+  dto.ConsumptionDetailsRow:
+    properties:
+      amount:
+        description: INR
+        type: number
+      consumerName:
+        type: string
+      consumption:
+        description: kWh
+        type: number
+      dateTime:
+        description: RFC3339
+        type: string
+      meterNumber:
+        type: string
+      sNo:
+        type: integer
+    type: object
+  dto.CountMetric:
+    properties:
+      delta:
+        type: integer
+      previous:
+        type: integer
+      value:
+        type: integer
+    type: object
+  dto.MeterStatusResponse:
+    properties:
+      connection_status:
+        type: string
+      consumer_id:
+        type: integer
+      disconnected_at:
+        type: string
+      disconnected_reason:
+        type: string
+      meter_id:
+        type: string
+    type: object
+  dto.Metric:
+    properties:
+      delta:
+        type: number
+      previous:
+        type: number
+      value:
+        type: number
+    type: object
+  dto.ProcessRequest:
+    properties:
+      from_inclusive:
+        description: RFC3339, optional
+        type: string
+      limit:
+        maximum: 5000
+        minimum: 1
+        type: integer
+    type: object
+  dto.ProcessResponse:
+    properties:
+      consumer_id:
+        type: integer
+      ending_balance:
+        type: number
+      location:
+        type: string
+      meter_id:
+        type: string
+      processed_records:
+        type: integer
+      starting_balance:
+        type: number
+      stopped_reason:
+        type: string
+      total_amount:
+        type: number
+      total_units:
+        type: number
+    type: object
+  dto.RechargeRequest:
+    properties:
+      amount:
+        type: number
+      consumer_id:
+        minimum: 1
+        type: integer
+    required:
+    - amount
+    - consumer_id
+    type: object
+  dto.RechargeResponse:
+    properties:
+      amount:
+        type: number
+      consumer_id:
+        type: integer
+      new_balance:
+        type: number
+      razorpay_order_id:
+        type: string
+      recharge_id:
+        type: integer
+      transaction_id:
+        type: integer
+    type: object
+  dto.RechargeUsageSummaryResponse:
+    properties:
+      consumed_from_meters:
+        $ref: '#/definitions/dto.CountMetric'
+      deducted_from_consumers:
+        $ref: '#/definitions/dto.CountMetric'
+      no_of_transactions:
+        $ref: '#/definitions/dto.CountMetric'
+      period:
+        type: string
+      previous_range:
+        $ref: '#/definitions/dto.TimeRange'
+      range:
+        $ref: '#/definitions/dto.TimeRange'
+      recharges_processed:
+        $ref: '#/definitions/dto.CountMetric'
+      total_amount_deducted:
+        $ref: '#/definitions/dto.Metric'
+      total_recharge_collection:
+        $ref: '#/definitions/dto.Metric'
+      total_units_consumed_kwh:
+        $ref: '#/definitions/dto.Metric'
+      transactions_from_consumers:
+        $ref: '#/definitions/dto.CountMetric'
+      tz:
+        type: string
+    type: object
+  dto.TariffResponse:
+    properties:
+      location:
+        type: string
+      slabs:
+        items:
+          $ref: '#/definitions/dto.TariffSlabDTO'
+        type: array
+    type: object
+  dto.TariffSlabDTO:
+    properties:
+      max_units:
+        type: number
+      min_units:
+        type: number
+      rate:
+        type: number
+    type: object
+  dto.TimeRange:
+    properties:
+      from:
+        description: RFC3339
+        type: string
+      to:
+        description: RFC3339 (exclusive)
+        type: string
+    type: object
+  dto.UpsertTariffRequest:
+    properties:
+      location:
+        description: optional if using path param
+        type: string
+      slabs:
+        items:
+          $ref: '#/definitions/dto.TariffSlabDTO'
+        minItems: 1
+        type: array
+    required:
+    - slabs
+    type: object
+info:
+  contact: {}
+  description: Backend API for prepaid energy billing (Gin + GORM + PostgreSQL).
+  title: Prepaid Energy Billing API
+  version: "1.0"
+paths:
+  /balance/{consumer_id}:
+    get:
+      parameters:
+      - description: Consumer ID
+        in: path
+        name: consumer_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.BalanceResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Get wallet balance
+      tags:
+      - consumer
+  /consumption-details:
+    get:
+      parameters:
+      - description: Consumer ID (optional)
+        in: query
+        name: consumer_id
+        type: integer
+      - description: Page (default 1)
+        in: query
+        name: page
+        type: integer
+      - description: Limit (default 10, max 200)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.ConsumptionDetailsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      summary: List consumption details (derived from debit transactions)
+      tags:
+      - consumption
+  /dashboard/recharge-usage:
+    get:
+      parameters:
+      - description: daily|monthly
+        in: query
+        name: period
+        required: true
+        type: string
+      - description: Consumer ID (optional)
+        in: query
+        name: consumer_id
+        type: integer
+      - description: YYYY-MM-DD (optional)
+        in: query
+        name: date
+        type: string
+      - description: IANA tz name (default Asia/Kolkata)
+        in: query
+        name: tz
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.RechargeUsageSummaryResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Recharge & Usage dashboard summary
+      tags:
+      - dashboard
+  /health:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Health check
+      tags:
+      - system
+  /meter-status/{meter_id}:
+    get:
+      parameters:
+      - description: Meter ID (e.g. MTR-10001)
+        in: path
+        name: meter_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.MeterStatusResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Get meter connection status
+      tags:
+      - meter
+  /process/{meter_id}:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Meter ID (must be numeric string matching ls_data.meter_id)
+        in: path
+        name: meter_id
+        required: true
+        type: string
+      - description: Optional processing options
+        in: body
+        name: body
+        schema:
+          $ref: '#/definitions/dto.ProcessRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.ProcessResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Process consumption for a meter (15-min intervals)
+      tags:
+      - processing
+  /recharge:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Recharge request
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/dto.RechargeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.RechargeResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Recharge wallet (simulate Razorpay)
+      tags:
+      - recharge
+  /recharges/{consumer_id}:
+    get:
+      parameters:
+      - description: Consumer ID
+        in: path
+        name: consumer_id
+        required: true
+        type: integer
+      - description: Limit (max 2000)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      summary: List recharges for a consumer
+      tags:
+      - recharge
+  /tariffs/{location}:
+    get:
+      parameters:
+      - description: Location / project name (e.g., NTPL, Secunderabad)
+        in: path
+        name: location
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.TariffResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Get tariff slabs by location
+      tags:
+      - tariff
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Location / project name (e.g., NTPL, Secunderabad)
+        in: path
+        name: location
+        required: true
+        type: string
+      - description: Tariff slabs
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/dto.UpsertTariffRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Replace tariff slabs for a location
+      tags:
+      - tariff
+  /transactions/{consumer_id}:
+    get:
+      parameters:
+      - description: Consumer ID
+        in: path
+        name: consumer_id
+        required: true
+        type: integer
+      - description: Limit (max 2000)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      summary: List transactions for a consumer
+      tags:
+      - transactions
+swagger: "2.0"
